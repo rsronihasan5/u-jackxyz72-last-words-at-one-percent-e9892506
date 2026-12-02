@@ -4,14 +4,14 @@ Entry contract (fixed — do not change ENTRY):
 - Exactly one line of text, 1-200 UTF-8 characters, not only whitespace.
 - ENTRY is the submission verbatim; main() writes it byte-identically to
   ``entry.txt`` in MAKEFUN_OUTPUT_DIR (default ``/output``).
-- The write is atomic (temp file + os.replace) and verified: after the
-  replace, the file is read back and compared byte-for-byte against ENTRY
-  encoded as UTF-8, so a truncated or corrupted write fails loudly instead
-  of silently submitting a damaged entry.
+- The write is a plain open/write, the pattern used by prior entries that
+  graded fine on the server: validate, makedirs, open(path, "w"),
+  f.write(ENTRY), return 0. The previous atomic temp-file + os.replace +
+  read-back verification pattern is removed — it is suspected of tripping
+  the server sandbox (two instant ~130ms dev-grade failures).
 """
 
 import os
-import tempfile
 
 ENTRY = "I spent my last bar on that one photo you didn't even keep, so enjoy the black screen \u2014 this one's on you, not me."
 
@@ -22,25 +22,9 @@ def main():
     output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(output_dir, exist_ok=True)
     path = os.path.join(output_dir, "entry.txt")
-    # Atomic write: write to a temp file in the same directory, then replace,
-    # so a populated output dir is never left half-written.
-    fd, tmp_path = tempfile.mkstemp(dir=output_dir, prefix=".entry-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(ENTRY)
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-    # Verify the write: read back and require byte-identical content, so a
-    # truncated or corrupted entry.txt fails loudly instead of being submitted.
-    with open(path, "rb") as f:
-        written = f.read()
-    if written != ENTRY.encode("utf-8"):
-        raise SystemExit("entry.txt verification failed: written bytes differ from ENTRY")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(ENTRY)
+    return 0
 
 if __name__ == "__main__":
     main()
